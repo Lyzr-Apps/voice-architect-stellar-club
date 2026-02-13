@@ -1,15 +1,18 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { FiMic, FiMicOff, FiVolume2, FiVolumeX, FiClock, FiSettings, FiX, FiStopCircle, FiSearch, FiTrash2, FiMessageCircle, FiPhone, FiPhoneOff } from 'react-icons/fi'
+import { FiMic, FiMicOff, FiVolume2, FiVolumeX, FiClock, FiSettings, FiX, FiStopCircle, FiSearch, FiTrash2, FiMessageCircle, FiPhone, FiPhoneOff, FiUpload, FiFile, FiGlobe, FiCheckCircle, FiAlertCircle } from 'react-icons/fi'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { useRAGKnowledgeBase, validateFile } from '@/lib/ragKnowledgeBase'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
-const AGENT_ID = '698efa80a5557543846df911'
+const AGENT_ID = '698f0622ed4ba4329f382748'
+const RAG_ID = '698f05b3869797813b07eafa'
 const VOICE_SESSION_URL = 'https://voice-sip.studio.lyzr.ai/session/start'
 const HISTORY_STORAGE_KEY = 'voice_assistant_history'
 
@@ -256,6 +259,15 @@ export default function Page() {
   const [errorMessage, setErrorMessage] = useState('')
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [sessionStartTime, setSessionStartTime] = useState<string | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
+  const [crawlUrl, setCrawlUrl] = useState('')
+  const [crawlStatus, setCrawlStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [crawlMessage, setCrawlMessage] = useState('')
+  const [uploadStatus, setUploadStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [uploadMessage, setUploadMessage] = useState('')
+
+  // ─── Knowledge Base Hook ──────────────────────────────────────────────────
+  const { documents, loading: kbLoading, error: kbError, fetchDocuments, uploadDocument, removeDocuments, crawlSite } = useRAGKnowledgeBase()
 
   // ─── Refs ────────────────────────────────────────────────────────────────
   const wsRef = useRef<WebSocket | null>(null)
@@ -273,12 +285,21 @@ export default function Page() {
   const currentSessionIdRef = useRef<string | null>(null)
   const sessionStartTimeRef = useRef<string | null>(null)
   const messagesRef = useRef<TranscriptMessage[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // ─── Effects ─────────────────────────────────────────────────────────────
   // Load history on mount
   useEffect(() => {
     setHistory(loadHistory())
   }, [])
+
+  // Fetch KB documents when settings panel opens
+  useEffect(() => {
+    if (showSettings) {
+      fetchDocuments(RAG_ID)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSettings])
 
   // Sync muted ref
   useEffect(() => {
@@ -624,6 +645,63 @@ export default function Page() {
     setSelectedHistoryId(null)
   }, [])
 
+  // ─── Knowledge Base Handlers ──────────────────────────────────────────────
+  const handleFileUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const validation = validateFile(file)
+    if (!validation.valid) {
+      setUploadStatus('error')
+      setUploadMessage(validation.error || 'Invalid file')
+      return
+    }
+
+    setUploadStatus('loading')
+    setUploadMessage(`Uploading ${file.name}...`)
+
+    try {
+      await uploadDocument(RAG_ID, file)
+      setUploadStatus('success')
+      setUploadMessage(`${file.name} uploaded successfully`)
+      await fetchDocuments(RAG_ID)
+    } catch (err) {
+      setUploadStatus('error')
+      setUploadMessage(err instanceof Error ? err.message : 'Upload failed')
+    }
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }, [uploadDocument, fetchDocuments])
+
+  const handleCrawlWebsite = useCallback(async () => {
+    if (!crawlUrl.trim()) return
+
+    setCrawlStatus('loading')
+    setCrawlMessage('Crawling website...')
+
+    try {
+      await crawlSite(RAG_ID, crawlUrl.trim())
+      setCrawlStatus('success')
+      setCrawlMessage('Website crawled successfully')
+      setCrawlUrl('')
+      await fetchDocuments(RAG_ID)
+    } catch (err) {
+      setCrawlStatus('error')
+      setCrawlMessage(err instanceof Error ? err.message : 'Crawl failed')
+    }
+  }, [crawlUrl, crawlSite, fetchDocuments])
+
+  const handleDeleteDocuments = useCallback(async (docIds: string[]) => {
+    try {
+      await removeDocuments(RAG_ID, docIds)
+      await fetchDocuments(RAG_ID)
+    } catch {
+      // error handled by hook
+    }
+  }, [removeDocuments, fetchDocuments])
+
   const filteredHistory = historySearch.trim()
     ? history.filter(s =>
         Array.isArray(s?.messages) && s.messages.some(m =>
@@ -645,8 +723,8 @@ export default function Page() {
             <FiMic className="w-4 h-4 text-emerald-400" />
           </div>
           <div>
-            <h1 className="text-base font-semibold text-foreground leading-tight">Voice Assistant</h1>
-            <p className="text-[11px] text-muted-foreground">Powered by AI</p>
+            <h1 className="text-base font-semibold text-foreground leading-tight">Lyzr Voice Assistant</h1>
+            <p className="text-[11px] text-muted-foreground">Powered by Lyzr.ai</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -666,7 +744,15 @@ export default function Page() {
               </span>
             )}
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowSettings(!showSettings)}
+            className={cn(
+              "h-9 w-9 rounded-lg",
+              showSettings && "bg-secondary"
+            )}
+          >
             <FiSettings className="w-4 h-4" />
           </Button>
         </div>
@@ -685,12 +771,12 @@ export default function Page() {
                   <FiMic className="w-8 h-8 text-emerald-400/70" />
                 </div>
                 <h2 className="text-xl font-semibold text-foreground mb-2">
-                  {isViewingHistory ? 'Viewing Past Conversation' : 'Start a Conversation'}
+                  {isViewingHistory ? 'Viewing Past Conversation' : 'Talk to Lyzr AI'}
                 </h2>
                 <p className="text-sm text-muted-foreground text-center max-w-sm mb-8">
                   {isViewingHistory
                     ? 'Select a different conversation from history or start a new one.'
-                    : 'Tap the microphone button below to begin speaking with the voice assistant. Your conversation will be transcribed in real-time.'
+                    : 'Tap the microphone button below to start a voice conversation about Lyzr.ai products, platform, and services. Your conversation will be transcribed in real-time.'
                   }
                 </p>
                 {!isViewingHistory && (
@@ -968,6 +1054,162 @@ export default function Page() {
             </div>
           </>
         )}
+
+        {/* ─── Settings / Knowledge Base Panel ────────────────────────────── */}
+        {showSettings && (
+          <>
+            {/* Backdrop */}
+            <div
+              className="fixed inset-0 bg-black/40 z-40 md:hidden"
+              onClick={() => setShowSettings(false)}
+            />
+            {/* Panel */}
+            <div
+              className="fixed right-0 top-0 bottom-0 w-full sm:w-96 z-50 bg-background border-l border-border flex flex-col"
+              style={{ animation: 'slide-in-right 0.25s ease-out forwards' }}
+            >
+              {/* Panel header */}
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+                <div className="flex items-center gap-2">
+                  <FiSettings className="w-4 h-4 text-muted-foreground" />
+                  <h2 className="text-sm font-semibold">Knowledge Base</h2>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowSettings(false)}
+                  className="h-8 w-8 rounded-lg"
+                >
+                  <FiX className="w-4 h-4" />
+                </Button>
+              </div>
+
+              <ScrollArea className="flex-1">
+                <div className="p-4 space-y-6">
+                  {/* ─── Upload Document ──────────────────────────────── */}
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Upload Document</h3>
+                    <div
+                      className="border-2 border-dashed border-border/60 rounded-lg p-6 text-center cursor-pointer hover:border-emerald-700/40 transition-colors"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <FiUpload className="w-6 h-6 text-muted-foreground/50 mx-auto mb-2" />
+                      <p className="text-sm text-muted-foreground">Click to upload a file</p>
+                      <p className="text-[11px] text-muted-foreground/50 mt-1">PDF, TXT, DOC, DOCX (max 10MB)</p>
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="hidden"
+                      accept=".pdf,.txt,.doc,.docx"
+                      onChange={handleFileUpload}
+                    />
+                    {uploadStatus !== 'idle' && (
+                      <div className={cn(
+                        "flex items-center gap-2 text-xs px-3 py-2 rounded-lg",
+                        uploadStatus === 'loading' && "bg-emerald-900/20 text-emerald-400",
+                        uploadStatus === 'success' && "bg-emerald-900/20 text-emerald-400",
+                        uploadStatus === 'error' && "bg-red-950/30 text-red-400"
+                      )}>
+                        {uploadStatus === 'loading' && <div className="w-3 h-3 border border-emerald-400 border-t-transparent rounded-full animate-spin" />}
+                        {uploadStatus === 'success' && <FiCheckCircle className="w-3 h-3" />}
+                        {uploadStatus === 'error' && <FiAlertCircle className="w-3 h-3" />}
+                        <span>{uploadMessage}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Separator className="bg-border/50" />
+
+                  {/* ─── Crawl Website ────────────────────────────────── */}
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Crawl Website</h3>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <FiGlobe className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                        <Input
+                          placeholder="https://example.com"
+                          value={crawlUrl}
+                          onChange={(e) => setCrawlUrl(e.target.value)}
+                          className="pl-9 h-9 text-sm bg-secondary/50 border-border/50"
+                          onKeyDown={(e) => e.key === 'Enter' && handleCrawlWebsite()}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={handleCrawlWebsite}
+                        disabled={crawlStatus === 'loading' || !crawlUrl.trim()}
+                        className="h-9 px-3 bg-emerald-700 hover:bg-emerald-600 text-white"
+                      >
+                        {crawlStatus === 'loading' ? (
+                          <div className="w-3.5 h-3.5 border border-white border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <FiGlobe className="w-3.5 h-3.5" />
+                        )}
+                      </Button>
+                    </div>
+                    {crawlStatus !== 'idle' && (
+                      <div className={cn(
+                        "flex items-center gap-2 text-xs px-3 py-2 rounded-lg",
+                        crawlStatus === 'loading' && "bg-emerald-900/20 text-emerald-400",
+                        crawlStatus === 'success' && "bg-emerald-900/20 text-emerald-400",
+                        crawlStatus === 'error' && "bg-red-950/30 text-red-400"
+                      )}>
+                        {crawlStatus === 'loading' && <div className="w-3 h-3 border border-emerald-400 border-t-transparent rounded-full animate-spin" />}
+                        {crawlStatus === 'success' && <FiCheckCircle className="w-3 h-3" />}
+                        {crawlStatus === 'error' && <FiAlertCircle className="w-3 h-3" />}
+                        <span>{crawlMessage}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Separator className="bg-border/50" />
+
+                  {/* ─── Documents List ───────────────────────────────── */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Documents</h3>
+                      {kbLoading && (
+                        <div className="w-3 h-3 border border-emerald-400 border-t-transparent rounded-full animate-spin" />
+                      )}
+                    </div>
+                    {kbError && (
+                      <p className="text-xs text-red-400">{kbError}</p>
+                    )}
+                    {Array.isArray(documents) && documents.length > 0 ? (
+                      <div className="space-y-2">
+                        {documents.map((doc) => (
+                          <div
+                            key={doc.id || doc.name}
+                            className="flex items-center justify-between p-2.5 rounded-lg bg-card/50 border border-border/50 group"
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <FiFile className="w-3.5 h-3.5 text-emerald-400/60 shrink-0" />
+                              <span className="text-sm text-foreground truncate">{doc.name || 'Untitled'}</span>
+                            </div>
+                            <button
+                              onClick={() => handleDeleteDocuments([doc.id])}
+                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/20 transition-opacity shrink-0"
+                              aria-label="Delete document"
+                            >
+                              <FiTrash2 className="w-3 h-3 text-muted-foreground hover:text-destructive" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : !kbLoading ? (
+                      <div className="text-center py-6">
+                        <FiFile className="w-6 h-6 text-muted-foreground/30 mx-auto mb-2" />
+                        <p className="text-xs text-muted-foreground">No documents yet</p>
+                        <p className="text-[11px] text-muted-foreground/50 mt-0.5">Upload files or crawl a website to add knowledge</p>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </ScrollArea>
+            </div>
+          </>
+        )}
       </div>
 
       {/* ─── Agent Info Footer ───────────────────────────────────────────── */}
@@ -979,7 +1221,7 @@ export default function Page() {
               isActive ? "bg-emerald-400" : "bg-muted-foreground/40"
             )} />
             <span className="text-[11px] text-muted-foreground">
-              Voice Assistant Agent
+              Lyzr Voice Assistant
             </span>
             <span className="text-[10px] text-muted-foreground/40 font-mono">
               {AGENT_ID.substring(0, 8)}...

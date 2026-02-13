@@ -2,9 +2,11 @@
   "agents": [
     {
       "name": "Voice Assistant Agent",
-      "agent_id": "698efa80a5557543846df911",
+      "agent_id": "698f0622ed4ba4329f382748",
       "type": "voice",
       "has_voice_config": true,
+      "has_knowledge_base": true,
+      "rag_id": "698f05b3869797813b07eafa",
       "model": "gpt-4.1",
       "provider": "openai"
     }

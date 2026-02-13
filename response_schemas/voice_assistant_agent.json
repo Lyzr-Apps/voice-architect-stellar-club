@@ -4,8 +4,10 @@
   "accessor": "voice",
   "has_module_outputs": false,
   "has_voice_config": true,
+  "has_knowledge_base": true,
+  "rag_id": "698f05b3869797813b07eafa",
   "schema": {
-    "response": "string - The assistant's spoken response",
+    "response": "string - The assistant's spoken response about Lyzr.ai",
     "intent": "string - The detected intent of the user's query",
     "confidence": "number - Confidence level of the response"
   }
