@@ -1,0 +1,12 @@
+{
+  "agent_name": "Voice Assistant Agent",
+  "agent_type": "voice",
+  "accessor": "voice",
+  "has_module_outputs": false,
+  "has_voice_config": true,
+  "schema": {
+    "response": "string - The assistant's spoken response",
+    "intent": "string - The detected intent of the user's query",
+    "confidence": "number - Confidence level of the response"
+  }
+}

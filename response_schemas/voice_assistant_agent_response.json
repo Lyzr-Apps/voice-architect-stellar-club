@@ -1,0 +1,8 @@
+{
+  "agent_name": "Voice Assistant Agent",
+  "agent_id": "698efa80a5557543846df911",
+  "description": "Handles voice-based conversations with users, processes spoken queries, generates helpful responses, and delivers them via text-to-speech. Maintains conversational context throughout the session.",
+  "agent_type": "voice",
+  "accessor": "websocket",
+  "auto_generated": true
+}
